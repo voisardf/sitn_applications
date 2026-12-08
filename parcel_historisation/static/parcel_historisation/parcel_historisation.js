@@ -250,7 +250,10 @@ document.getElementById("submit-relations").onclick = async () => {
   const relations = getBalanceRelations();
   const ddp = getDDPRelations();
 
-  const check = ph.check_relations();
+  let check = true;
+  if (relations !== null) {
+    check = ph.check_relations();
+  }
   if (check === true) {
     // post relations
     await postBalanceRelations(relations, ddp);
@@ -260,6 +263,81 @@ document.getElementById("submit-relations").onclick = async () => {
 
 document.getElementById("submit-balance-file").onclick = () => {
   ph.postBalanceFile();
+}
+
+
+document.getElementById("download-balance-excel").onclick = () => {
+  downloadBalanceExcel();
+}
+
+// Read the balance as currently displayed (including unsaved changes) as a 2D array
+function getDisplayedBalance() {
+  const table = document.getElementById("balance");
+  if (!table) {
+    return null;
+  }
+
+  const matrix = [];
+  for (let i = 0; i < table.rows.length; i++) {
+    const row = [];
+    for (let j = 0; j < table.rows[i].cells.length; j++) {
+      const cell = table.rows[i].cells[j];
+      if (i === 0 && j === 0) {
+        row.push("");
+      } else if (i === 0) {
+        // new parcels: label is in the title of the rotated span
+        const span = cell.querySelector("span");
+        row.push(span ? span.title : "");
+      } else if (j === 0) {
+        // old parcels: label is the text before the "[-]" link
+        row.push(cell.firstChild ? cell.firstChild.textContent.trim() : "");
+      } else {
+        const checkbox = cell.querySelector("input[type=checkbox]");
+        row.push(checkbox && checkbox.checked ? "X" : "");
+      }
+    }
+    matrix.push(row);
+  }
+  return matrix;
+}
+
+function downloadBalanceExcel() {
+  const balance = getDisplayedBalance();
+  if (balance === null) {
+    alert("Aucune balance n'est affichée.");
+    return;
+  }
+
+  const params = {
+    operation_id: ph.active_operation_id,
+    balance: balance,
+    ddp: getDDPRelations(),
+  };
+
+  fetch('export_balance_excel', {
+    method: 'POST',
+    headers: {
+      'X-CSRFToken': ph.csrftoken
+    },
+    body: JSON.stringify(params)
+  }).then((response) => {
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    return response.blob();
+  }).then((blob) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `balance_${ph.active_operation_id || ph.activecadastre}.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }).catch((err) => {
+    alert('Une erreur s\'est produite lors du téléchargement de la balance. Veuillez contacter l\'administrateur\n\n \
+    Détail de l\'erreur:\n' + String(err));
+  });
 }
 
 
@@ -286,7 +364,8 @@ document.getElementById("create-ddp").onclick = () => {
 
   const ddp = [ph.activecadastre, ddp_number].join("_");
   const base = [ph.activecadastre, ddp_base_number].join("_");
-  ph.createNewHTMLddp(ddp, base);
+  const immatriculation = document.getElementById("ddp-immatriculation").checked;
+  ph.createNewHTMLddp(ddp, base, immatriculation);
 }
 
 document.getElementById("load-operation").onclick = () => {
@@ -411,9 +490,12 @@ function getDDPRelations() {
     return null;
   }
 
-  // Go through children and find relations
+  // Go through children and find relations with their status (immatriculation / exmatriculation)
   for (const ddp of ddp_section.children) {
-    relations.push(ddp.id);
+    relations.push({
+      relation: ddp.id,
+      immatriculation: ddp.dataset.immatriculation === "true",
+    });
   }
 
   return relations;
@@ -615,10 +697,11 @@ document.getElementById("submit-form").onclick = () => {
 
 
   // A delayed plan can only be delayed, nothing else can be done
-  if (delayed_check === true) {
+  if (delayed_check === true && (params["div_check"] === true || params["cad_check"] === true || params["serv_check"] === true || params["art35_check"] === true || params["other_check"] === true || params["complement"].length > 0)) {
     let text = "Une désignation ou un plan retardé ne permet pas d'enregistrer d'autres informations";
     text += "\n\nSeul le retard est enregistré. De plus, il faudra procéder via l'interface de contrôle."
     if (confirm(text) == false) {
+      document.getElementById("overlay").style.display = "none";
       return;
     }
   }
@@ -647,6 +730,7 @@ ph.resetSubmitForm = async (div) => {
   // Open div panel (if div)
   document.getElementById("step1").style.display = "none";
   if (div === true) {
+    ph.reset_step2();
     document.getElementById("step2").style.display = "block";
     document.getElementById("overlay").style.display = "none";
     document.getElementById("operation_id_title").innerText = ph.active_plan_link;
@@ -698,10 +782,10 @@ ph.load_table = () => {
         name: 'Détails',
         sort: false,
         formatter: (cell, row) => {
-          if (row.cells[2].data !== 'A faire') {
+          if (row.cells[2].data !== 'A faire' && row.cells[5].data[0]) {
             return new gridjs.h('button', {
               className: 'btn btn-secondary',
-              onClick: () => ph.showDetail(row.cells[5].data)
+              onClick: () => ph.showDetail(row.cells[5].data[0], row.cells[5].data[1])
             }, 'Détails');
           }
         },
@@ -716,7 +800,7 @@ ph.load_table = () => {
           plan.state,
           plan.date_plan,
           plan.id,
-          plan.operation_id
+          [plan.operation_id, plan.link]
         ]
       ),
       total: data => data.count,
@@ -736,9 +820,9 @@ ph.load_table = () => {
         url: (prev, columns) => {
           if (!columns.length) return prev;
           const column_names = [
-            'plan',
-            'designation',
-            'state',
+            'plan_number',
+            'designation__name',
+            'state__name',
             'date_plan',
           ];
           const col = columns[0];
@@ -797,8 +881,8 @@ ph.buildHTMLTable = (balance) => {
   return tb_html;
 }
 
-ph.createNewHTMLddp = (ddp, base) => {
-  const ddp_span_id = `${ddp}-${base}`;
+ph.createNewHTMLddp = (ddp, base, immatriculation = true) => {
+  const ddp_span_id = `${base}-${ddp}`;
   let ddp_section = document.getElementById("ddp-section");
 
   for (const elem of ddp_section.children) {
@@ -808,9 +892,11 @@ ph.createNewHTMLddp = (ddp, base) => {
     }
   }
 
-  ddp_section.innerHTML += `<span id="${ddp_span_id}" class="badge rounded-pill bg-primary m-1"><span style="font-size: 1.5em">
+  const mode_title = immatriculation ? "Immatriculation" : "Exmatriculation";
+  const mode_class = immatriculation ? "bg-primary": "bg-danger";
+  ddp_section.innerHTML += `<span id="${ddp_span_id}" data-immatriculation="${immatriculation}" title="${mode_title}" class="badge rounded-pill ${mode_class} m-1"><span style="font-size: 1.5em">
                               ${ddp}</span>/${base}
-                              <button id="close" onclick="this.parentElement.remove()" class="rounded-circle" style="border: 0px; margin-left: 5px;">X</button>
+                              <button id="close" onclick="this.parentElement.remove()" class="rounded-circle" style="border: 0px; margin-left: 5px;" title="Supprimer la relation">X</button>
                             </span>`
 }
 
@@ -887,21 +973,21 @@ balance_removeBF = (bf, bf_status) => {
   }
 }
 
-ph.showBalance = async (id) => {
+ph.showBalance = async (plan_link) => {
   // close modal
   ph.operationDetail.hide();
   // change panel
   const triggerEl = document.querySelector('#nav-saisie-tab');
   bootstrap.Tab.getInstance(triggerEl).show();
   // load operation
-  await ph.loadOperation(id);
-  ph.active_operation_id = id;
+  await ph.loadOperation(plan_link);
+  ph.active_plan_link = plan_link;
   // simulate click on OK button to open balance
   document.getElementById("submit-form").click();
   ph.loadBalance();
 }
 
-ph.showDetail = (id) => {
+ph.showDetail = (id, plan_link) => {
 
   fetch(`api/operations/${id}`)
     .then(res => res.json())
@@ -916,8 +1002,8 @@ ph.showDetail = (id) => {
       const ret = (data.plan_retarde === true) ? "icon-check" : "icon-cross";
       const compl = (data.complement === null) ? "-" : data.complement;
       let compl_div = "";
-      if (operations.div_check === true) {
-        compl_div = `<button class="btn btn-secondary" onClick="ph.showBalance(${data.id});">Lien vers la balance</button>`;
+      if (operations.div_check === true && !data.plan_retarde) {
+        compl_div = `<button class="btn btn-secondary" onClick="ph.showBalance('${plan_link}');">Lien vers la balance</button>`;
       }
       // create details
       const tmpl = `
@@ -955,17 +1041,18 @@ ph.changeStatus = (id, type) => {
 };
 
 ph.postBalanceFile = () => {
+  const file = document.getElementById("input-balance-from-file").files[0];
+  if (!file) {
+    alert("Le format n'est pas supporté. Contacter l'administrateur.");
+    return;
+  }
+
   let formData = new FormData();
-  formData.append('file', document.getElementById("input-balance-from-file").files[0]);
-  formData.append('cadnum', document.getElementById("cadastre-list-balance").value);
+  formData.append('file', file);
 
   // submitting balance file to backend
   fetch('balance_file_upload', {
     method: 'POST',
-    headers: {
-      'Accept': 'application/json, text/plain,  */*',
-      'Content-Type': 'application/json'
-    },
     headers: {
       'X-CSRFToken': ph.csrftoken
     },
@@ -976,14 +1063,28 @@ ph.postBalanceFile = () => {
     .then(res => {
       // empty file input
       document.getElementById("input-balance-from-file").value = null;
-      document.getElementById("cadastre-list-balance").value = ph.activecadastre;
 
-      let tb_html = ph.buildHTMLTable(res.balance);
+      if (res.error) {
+        alert("ERREUR !\nLe fichier n'a pas pu être chargé.\n\n" + res.error);
+        return;
+      }
 
-      document.getElementById("tableau-balance").innerHTML = tb_html;
+      if (res.balance) {
+        let tb_html = ph.buildHTMLTable(res.balance);
+        document.getElementById("tableau-balance").innerHTML = tb_html;
+      }
 
+      // DDP from a file exported with "Télécharger (Excel)": replace the current ones
+      if (res.ddp && res.ddp.length > 0) {
+        document.getElementById("ddp-section").innerHTML = "";
+        let bf;
+        for (const elem of res.ddp) {
+          bf = elem.relation.split("-");
+          ph.createNewHTMLddp(bf[1], bf[0], elem.immatriculation);
+        }
+      }
     })
-    .catch(err => alert("ERREUR !\nLe fichier n'a pas été enregistré.\n\n", err));
+    .catch(err => alert("ERREUR !\nLe fichier n'a pas pu être chargé.\n\n" + String(err)));
 }
 
 ph.setCadastreListeBalance = () => {
@@ -1038,6 +1139,9 @@ ph.initialize_form = () => {
     // Empty control tables
     document.getElementById("run-control").style.display = "block";
     document.getElementById("source-div").classList.add("d-none");
+
+    //reset saisie-2
+    ph.reset_step2();
   }
 }
 
@@ -1067,8 +1171,29 @@ ph.reset_step1 = () => {
   return;
 }
 
+ph.reset_step2 = () => {
+  document.getElementById("tableau-balance").innerHTML = "";
+  document.getElementById("operation_id_title").value = "";
+  document.getElementById("no_infolica").value = "";
+  document.getElementById("balance-old-bf").value = "";
+  document.getElementById("balance-old-bf-serie").value = "";
+  document.getElementById("balance-new-bf").value = "";
+  document.getElementById("balance-new-bf-serie").value = "";
+  document.getElementById("input-balance-from-file").value = "";
+  document.getElementById("ddp-number").value = "";
+  document.getElementById("ddp-base-number").value = "";
+  document.getElementById("ddp-immatriculation").checked = true;
+  document.getElementById("ddp-section").innerHTML = "";
+  document.getElementById("tableau-balance").innerHTML = "";
+}
+
 
 ph.loadBalance = () => {
+  if (!ph.active_operation_id) {
+    ph.reset_step2();
+    return;
+  }
+
   fetch(`api/balance/${ph.active_operation_id}`)
     .then((response) => response.json())
     .then((data) => {
@@ -1079,12 +1204,12 @@ ph.loadBalance = () => {
 
       let bf;
       for (const elem of data.ddp) {
-        bf = elem.split("-");
-        ph.createNewHTMLddp(bf[1], bf[0]);
+        bf = elem.relation.split("-");
+        ph.createNewHTMLddp(bf[1], bf[0], elem.immatriculation);
       }
     })
     .catch((err) => {
-      alert("Une erreur est survenue dans le chargement de la balance.\nVeuillez contacter l'administrateur.\n\n" + String(err))
+      alert(`Une erreur est survenue dans le chargement de la balance.\nVeuillez contacter l'administrateur.\n\nOperation_id = ${ph.active_operation_id}\n\n` + String(err))
 
     })
 }
@@ -1094,6 +1219,8 @@ ph.check_relations = () => {
 
   let error;
   let errors = [];
+
+  // ERROR - Contrôler que tous les biens-fonds ont au moins une relation
   let sum_row;
   let sum_col;
   for (let row_id = 1; row_id < balance.rows.length; row_id++) {
@@ -1128,7 +1255,10 @@ ph.check_relations = () => {
           errors.push(error)
         }
       }
-      if (sum_row === 1 && sum_col === 1 && balance.rows[row_id].cells[col_id].firstChild.checked === true) {
+
+      old_bf_is_DP = balance.rows[1].cells[0].innerText.toLocaleLowerCase().startsWith('dp');
+      new_bf_is_DP = balance.rows[0].cells[1].innerText.toLocaleLowerCase().startsWith('dp');
+      if (sum_row === 1 && sum_col === 1 && balance.rows[row_id].cells[col_id].firstChild.checked === true && old_bf_is_DP === false && new_bf_is_DP === false) {
         // Un ancien bien-fonds est uniquement balancé dans un nouveau bien-fonds (pas divisé, pas réuni)
         error = `Le bien-fonds ${balance.rows[row_id].cells[0].innerText.split(' ')[0]} n'est pas divisé/réuni.`;
         if (!errors.includes(error)) {
@@ -1138,6 +1268,47 @@ ph.check_relations = () => {
     }
   }
 
+  // WARNING - Contrôle que les numéros des nouveaux biens-fonds soient supérieurs aux anciens numéros, par cadastre
+  let old_bf = {}
+  let new_bf = {}
+  let candidat
+  //garder seulement le plus petit numéro par cadastre
+  //anciens biens-fonds
+  for (let row_id = 1; row_id < balance.rows.length; row_id++) {
+    candidat = balance.rows[row_id].cells[0].innerText;
+    if (candidat.includes('_')) {
+      candidat = candidat.split(' ')[0].split('_');
+      if (old_bf[candidat[0]] && Number(candidat[1]) < old_bf[candidat[0]]) continue
+      old_bf[candidat[0]] = Number(candidat[1]);
+    }
+  }
+
+  //nouveaux biens-fonds
+  for (let col_id = 1; col_id < balance.rows[0].cells.length; col_id++) {
+    candidat = balance.rows[0].cells[col_id].innerText;
+    if (candidat.includes('_')) {
+      candidat = candidat.split(' ')[0].split('_');
+      if (new_bf[candidat[0]] && Number(candidat[1]) > new_bf[candidat[0]]) continue
+      new_bf[candidat[0]] = Number(candidat[1]);
+    }
+  }
+
+  //comparaison des numéros de biens-fonds par cadastre (anciens vs nouveaux)
+  warnings = [];
+  for (numcad in old_bf) {
+    if (new_bf[numcad] < old_bf[numcad]) {
+      warnings.push(` - Cadastre ${numcad}: (nouveau BF) ${new_bf[numcad]} < ${old_bf[numcad]} (ancien BF)`);
+    }
+  }
+
+  //création du message warning
+  if (warnings.length > 0) {
+    warnings = warnings.join('\n');
+    warnings = `Attention, certains nouveaux biens-fonds ont un plus petit numéro que les anciens:\n${warnings}`;
+    if (!confirm(warnings)) return;
+  }
+
+  //création du message d'erreur et confirmation
   if (errors.length>0) {
     result = confirm(`Erreurs dans la balance:\n\n${errors.join('\n')}\n\nContinuer l'enregistrement de la balance ?`);
     return result;
@@ -1248,19 +1419,18 @@ ph.create_control_tables = (data) => {
 
 ph.loadOperation = async (plan_link) => {
   ph.reset_step1();
+  ph.reset_step2();
 
   await fetch(`api/operations/?plan_link=${plan_link}&cadastre_id=${ph.activecadastre}`)
     .then((response) => response.json())
     .then((data) => {
 
       if (data.count == 0) {
-        ph.showErrorMessage();
-        alert(`Aucune saisie n'a été enregistrée pour le plan ${plan_link} sur le cadastre ${ph.cadastres[ph.activecadastre]}.`);
+        ph.showErrorMessage(title="Erreur !", body=`❌ Aucune saisie n'a été enregistrée pour le plan ${plan_link} sur le cadastre ${ph.cadastres[ph.activecadastre]}.`);
         return;
       }
       if (data.count > 1) {
-        ph.showErrorMessage();
-        alert(`Il existe plusieurs saisies pour le plan ${plan_link} sur le cadastre ${ph.cadastres[ph.activecadastre]}.\nContacter l'administrateur.`);
+        ph.showErrorMessage(title="Erreur !", body=`Il existe plusieurs saisies pour le plan ${plan_link} sur le cadastre ${ph.cadastres[ph.activecadastre]}.\nContacter l'administrateur.`);
         return;
       }
 

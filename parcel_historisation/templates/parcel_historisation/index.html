@@ -271,7 +271,7 @@
                             <label for="input-balance-from-file">À partir d'un fichier ?</label>
                             <input type="file"
                                    id="input-balance-from-file"
-                                   accept=".xls,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel" />
+                                   accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
                           </div>
 
                           <div class="col" style="padding-left: 20px;">
@@ -307,7 +307,15 @@
                         </div>
                       </div>
                       <div class="col pl-2">
-                        <button id="create-ddp" class="btn btn-primary">Ajouter</button>
+                        <div class="d-flex align-items-start">
+                          <!-- Exmatriculation / immatriculation switch (checked = immatriculation) -->
+                          <div class="input-group-text form-switch ps-3 pe-3 me-3">
+                            <label class="form-check-label me-2" for="ddp-immatriculation">Exmatriculation</label>
+                            <input id="ddp-immatriculation" class="form-check-input m-0" type="checkbox" role="switch" checked>
+                            <label class="form-check-label ms-2" for="ddp-immatriculation">Immatriculation</label>
+                          </div>
+                          <button id="create-ddp" class="btn btn-primary">Ajouter</button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -323,8 +331,11 @@
           </div>
           <!-- Balance table -->
           <div id="tableau-balance-container" class="mt-4" hidden>
-            <h3>Balance</h3>
-            <div id="tableau-balance"></div>
+            <div class="d-flex align-items-center">
+              <h3 class="mb-0 me-3">Balance</h3>
+              <button id="download-balance-excel" type="button" class="btn btn-outline-secondary btn-sm">Télécharger (Excel)</button>
+            </div>
+            <div id="tableau-balance" class="mt-2"></div>
           </div>
           <button id="submit-relations" type="button" class="btn btn-primary mt-3">Enregistrer</button>
         </div>
