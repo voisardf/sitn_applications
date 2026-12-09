@@ -149,7 +149,7 @@ DATABASES = {
         'PORT': os.environ.get("PGPORT"),
         'PASSWORD': os.environ.get("PGPASSWORD"),
         'OPTIONS': {
-            'options': '-c search_path=' + os.environ.get("PGSCHEMA", "public") + ',ppe,sene_chantier'
+            'options': '-c search_path=' + os.environ.get("PGSCHEMA", "public") + ',ppe,public'
         },
     },
     'terris': {

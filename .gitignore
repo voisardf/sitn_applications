@@ -147,4 +147,5 @@ node_modules/
 package-lock.json
 
 # exclude doc
+sene_chantier/doc
 ged/doc/
