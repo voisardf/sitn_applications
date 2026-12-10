@@ -1,6 +1,20 @@
 from django.db import models
 from django.contrib.postgres.fields import ArrayField
 
+# Public domains that can be used as parcels in a balance.
+PUBLIC_DOMAINS = [
+    "DP",
+    "DPcom",
+    "DPcant",
+    "DomCJ",
+    "DomTRN",
+    "DomBLS",
+    "DomTN",
+    "DomCFF",
+    "DomBN",
+    "DomRVT",
+]
+
 class State(models.Model):
     name = models.CharField(max_length=1000)
 

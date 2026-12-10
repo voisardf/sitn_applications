@@ -77,9 +77,7 @@
               <div class="row mt-0 g-0">
                 <div class="col">
                   <div class="input-group">
-                    <div class="input-group-prepend">
                       <span class="input-group-text" id="basic-addon1">Numéro de plan : </span>
-                    </div>
                     <input id="plan-link-continue" type="text" list="plan-link-continue-results" pattern="[0-9]{3,}_[0-9]{1,2}_[0-9]{3,4}" class="form-control" aria-describedby="basic-addon1" placeholder="00000_0_0000"></input>
                     <datalist id="plan-link-continue-results" style="width: 100%;"></datalist>
                   </div>
@@ -125,6 +123,12 @@
               </label>
             </div>
             <div class="form-check">
+              <input class="form-check-input" type="checkbox" value="" id="ppe_check">
+              <label class="form-check-label" for="ppe_check">
+                PPE
+              </label>
+            </div>
+            <div class="form-check">
               <input class="form-check-input" type="checkbox" value="" id="serv_check">
               <label class="form-check-label" for="serv_check">
                 Servitude
@@ -164,16 +168,23 @@
             </div>
             <div class="col pull-right"><a id="close-saisie-2" class="link-dark">X</a></div>
           </div>
-          <h3 id="operation_id_title_section" class="mt-5 mb-5">Plan : <span style="font-weight: bold;" id="operation_id_title"></span></h3>
+          <h3 id="operation_id_title_section" class="mt-5 mb-3">Plan : <span style="font-weight: bold;" id="operation_id_title"></span></h3>
+          <!-- Copy the balance + DDP of a plan already entered -->
+          <div id="saved-plans-section" class="row mb-5 g-0" hidden>
+            <div class="col-lg-8">
+              <div class="input-group">
+                <label class="input-group-text" for="saved-plans-select">Reprendre la balance du même plan (autre index)</label>
+                <select id="saved-plans-select" class="form-select"></select>
+              </div>
+            </div>
+          </div>
           <div class="row mt-3 g-0">
             <p>Cadastre: <span class="cadastre_text"></span></p>
           </div>
           <div class="row mt-3 g-0">
             <div class="col">
               <div class="input-group mb-3">
-                <div class="input-group-prepend">
                   <span class="input-group-text" id="basic-addon1">N° Infolica : </span>
-                </div>
                 <input id="no_infolica" type="text" class="form-control" aria-label="no_infolica" aria-describedby="basic-addon1" placeholder="1234 ou B1234 ou B_1234_0" onkeypress="handleEnterAsClick(event, 'load-infolica')">
               </div>
             </div>
@@ -190,12 +201,8 @@
             <div class="row mt-3 mb-3 g-0">
               <div class="col-6">
                 <div class="input-group">
-                  <div class="input-group-prepend">
                     <span class="input-group-text" id="basic-addon1">Cadastre : </span>
-                  </div>
-                  <div class="input-group-prepend" style="padding-left: 15px;">
                     <select id="cadastre-list-balance" class="form-select" aria-label="Default select example"></select>
-                  </div>
                 </div>
               </div>
             </div>
@@ -211,54 +218,62 @@
                   <div class="accordion-body">
 
                     <div class="row mt-3 mb-3 g-0" style="margin-bottom: 0px;">
-                      <div class="col">
+                      <div class="col-auto">
                         <div class="input-group">
-                          <div class="input-group-prepend">
-                            <span class="input-group-text" id="basic-addon1">Anciens biens-fonds : </span>
-                          </div>
-                          <input id="balance-old-bf" type="number" min="1" step="1" class="form-control" aria-label="old_bf" aria-describedby="basic-addon1" placeholder=""></input>
-                        </div>
+                            <span class="input-group-text bf-label" id="basic-addon1">Anciens biens-fonds : </span>
+                          <input id="balance-old-bf" type="number" min="1" step="1" class="form-control bf-number" aria-label="old_bf" aria-describedby="basic-addon1" placeholder=""></input>
+                          <!-- optional index letter (A-Z): blocks the series -->
+                          <span class="input-group-text">Index : </span>
+                          <input id="balance-old-bf-index" type="text" maxlength="1" pattern="[A-Za-z]" class="form-control bf-index" style="text-transform: uppercase;" aria-label="old_bf_index" title="Une seule lettre de A à Z (facultatif)" placeholder="-"></input>
+                        <!-- </div>
                       </div>
 
                       <div class="col">
-                        <div class="input-group">
-                          <div class="input-group-prepend">
+                        <div class="input-group"> -->
                             <span class="input-group-text" id="basic-addon1">Série : </span>
-                          </div>
-                          <input id="balance-old-bf-serie" type="number" min="1" step="1" value="1" class="form-control" aria-label="old_bf_serie" aria-describedby="basic-addon1" placeholder=""></input>
+                          <input id="balance-old-bf-serie" type="number" min="1" step="1" value="1" class="form-control bf-serie" aria-label="old_bf_serie" aria-describedby="basic-addon1" placeholder=""></input>
                         </div>
                       </div>
 
-                      <div class="col">
+                      <div class="col ps-3">
                         <button id="balance-add-old-bf" type="button" style="margin-right: 2em;" class="btn btn-primary">OK</button>
                         /
-                        <button id="balance-add-old-dp" type="button" style="margin-left: 2em;" class="btn btn-primary">dp</button>
+                        <div class="input-group d-inline-flex w-auto align-middle" style="margin-left: 2em;">
+                          <select id="balance-old-dp-type" class="form-select balance-dp-type" aria-label="type de domaine public">
+                            {% for domain in public_domains %}<option value="{{ domain }}">{{ domain }}</option>{% endfor %}
+                          </select>
+                          <button id="balance-add-old-dp" type="button" class="btn btn-primary" title="ajouter le domaine public sélectionné">Ajouter</button>
+                        </div>
                       </div>
                     </div>
 
                     <div class="row mt-3 mb-3 g-0" style="margin-bottom: 0px;">
-                      <div class="col">
+                      <div class="col-auto">
                         <div class="input-group">
-                          <div class="input-group-prepend">
-                            <span class="input-group-text" id="basic-addon1">Nouveaux biens-fonds : </span>
-                          </div>
-                          <input id="balance-new-bf" type="number" min="1" step="1" class="form-control" aria-label="new_bf" aria-describedby="basic-addon1" placeholder=""></input>
-                        </div>
+                            <span class="input-group-text bf-label" id="basic-addon1">Nouveaux biens-fonds : </span>
+                          <input id="balance-new-bf" type="number" min="1" step="1" class="form-control bf-number" aria-label="new_bf" aria-describedby="basic-addon1" placeholder=""></input>
+                          <!-- optional index letter (A-Z): blocks the series -->
+                          <span class="input-group-text">Index : </span>
+                          <input id="balance-new-bf-index" type="text" maxlength="1" pattern="[A-Za-z]" class="form-control bf-index" style="text-transform: uppercase;" aria-label="new_bf_index" title="Une seule lettre de A à Z (facultatif)" placeholder="-"></input>
+                        <!-- </div>
                       </div>
 
                       <div class="col">
-                        <div class="input-group">
-                          <div class="input-group-prepend">
+                        <div class="input-group"> -->
                             <span class="input-group-text" id="basic-addon1">Série : </span>
-                          </div>
-                          <input id="balance-new-bf-serie" type="number" min="1" step="1" value="1" class="form-control" aria-label="new_bf_serie" aria-describedby="basic-addon1" placeholder=""></input>
+                          <input id="balance-new-bf-serie" type="number" min="1" step="1" value="1" class="form-control bf-serie" aria-label="new_bf_serie" aria-describedby="basic-addon1" placeholder=""></input>
                         </div>
                       </div>
 
-                      <div class="col">
+                      <div class="col ps-3">
                         <button id="balance-add-new-bf" type="button" style="margin-right: 2em;" class="btn btn-primary">OK</button>
                         /
-                        <button id="balance-add-new-dp" type="button" style="margin-left: 2em;" class="btn btn-primary">dp</button>
+                        <div class="input-group d-inline-flex w-auto align-middle" style="margin-left: 2em;">
+                          <select id="balance-new-dp-type" class="form-select balance-dp-type" aria-label="type de domaine public">
+                            {% for domain in public_domains %}<option value="{{ domain }}">{{ domain }}</option>{% endfor %}
+                          </select>
+                          <button id="balance-add-new-dp" type="button" class="btn btn-primary" title="ajouter le domaine public sélectionné">Ajouter</button>
+                        </div>
                       </div>
                     </div>
 
@@ -267,12 +282,10 @@
                     <div class="row mt-4 g-0">
                       <div class="col">
                         <div class="input-group">
-                          <div class="input-group-prepend">
                             <label for="input-balance-from-file">À partir d'un fichier ?</label>
                             <input type="file"
                                    id="input-balance-from-file"
                                    accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
-                          </div>
 
                           <div class="col" style="padding-left: 20px;">
                             <button id="submit-balance-file" class="btn btn-primary">Charger</button>
@@ -291,32 +304,29 @@
                 </h2>
                 <div id="collapseDDP" class="accordion-collapse collapse" aria-labelledby="headingDDP" data-bs-parent="#accordionExample">
                   <div class="accordion-body">
-                    <div class="row">
-                      <div class="col">
-                        <div class="input-group mb-3">
+                    <!-- all DDP fields on one line (scrolls horizontally if the window is too narrow) -->
+                    <div class="d-flex flex-nowrap align-items-center gap-3 mb-3 ddp-form-line">
+                        <div class="input-group flex-nowrap w-auto">
                           <!-- DDP number -->
-                          <div class="input-group-prepend">
                             <span class="input-group-text" id="basic-addon1">DDP : </span>
-                          </div>
-                          <input id="ddp-number" type="number" min="0" step="1" class="form-control" placeholder="Numéro de DDP">
+                          <input id="ddp-number" type="number" min="0" step="1" class="form-control bf-number" placeholder="Numéro de DDP">
+                          <!-- optional index letter (A-Z) of the DDP -->
+                          <span class="input-group-text">Index : </span>
+                          <input id="ddp-index" type="text" maxlength="1" pattern="[A-Za-z]" class="form-control bf-index" style="text-transform: uppercase;" aria-label="ddp_index" title="Une seule lettre de A à Z (facultatif)" placeholder="-">
                           <!-- Base parcel -->
-                          <div class="input-group-prepend">
                             <span class="input-group-text" id="basic-addon1">Bf de base : </span>
-                          </div>
-                          <input id="ddp-base-number" type="number" min="0" step="1" class="form-control" placeholder="Bien-fonds de base">
+                          <input id="ddp-base-number" type="number" min="0" step="1" class="form-control bf-number" placeholder="Bien-fonds de base">
+                          <!-- optional index letter (A-Z) of the base parcel -->
+                          <span class="input-group-text">Index : </span>
+                          <input id="ddp-base-index" type="text" maxlength="1" pattern="[A-Za-z]" class="form-control bf-index" style="text-transform: uppercase;" aria-label="ddp_base_index" title="Une seule lettre de A à Z (facultatif)" placeholder="-">
                         </div>
-                      </div>
-                      <div class="col pl-2">
-                        <div class="d-flex align-items-start">
-                          <!-- Exmatriculation / immatriculation switch (checked = immatriculation) -->
-                          <div class="input-group-text form-switch ps-3 pe-3 me-3">
-                            <label class="form-check-label me-2" for="ddp-immatriculation">Exmatriculation</label>
-                            <input id="ddp-immatriculation" class="form-check-input m-0" type="checkbox" role="switch" checked>
-                            <label class="form-check-label ms-2" for="ddp-immatriculation">Immatriculation</label>
-                          </div>
-                          <button id="create-ddp" class="btn btn-primary">Ajouter</button>
+                        <!-- Exmatriculation / immatriculation switch (checked = immatriculation) -->
+                        <div class="input-group-text form-switch ps-3 pe-3 flex-shrink-0">
+                          <label class="form-check-label me-2" for="ddp-immatriculation">Exmatriculation</label>
+                          <input id="ddp-immatriculation" class="form-check-input m-0" type="checkbox" role="switch" checked>
+                          <label class="form-check-label ms-2" for="ddp-immatriculation">Immatriculation</label>
                         </div>
-                      </div>
+                        <button id="create-ddp" class="btn btn-primary flex-shrink-0">Ajouter</button>
                     </div>
                   </div>
                 </div>

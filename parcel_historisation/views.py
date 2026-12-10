@@ -16,10 +16,20 @@ from io import BytesIO
 import json
 import pathlib
 import datetime
+import re
 
 from parcel_historisation.models import Plan, Operation, OtherOperation, State, DivisonReunion, Balance
+from parcel_historisation.models import PUBLIC_DOMAINS
 from parcel_historisation.models import VBalanceSourceNoDest, VBalanceDestNoSource
 from parcel_historisation.serializers import PlanSerializer, OperationSerializer, BalanceSerializer
+
+# lower-case name -> name stored in DB ("dpcom" -> "DPcom")
+_PUBLIC_DOMAINS_BY_KEY = {name.lower(): name for name in PUBLIC_DOMAINS}
+
+
+def _public_domain(label):
+    """Return the stored name of a public domain (case-insensitive), or None if the label is not one."""
+    return _PUBLIC_DOMAINS_BY_KEY.get(str(label).strip().lower())
 
 
 class PlanViewSet(viewsets.ReadOnlyModelViewSet):
@@ -58,7 +68,10 @@ def index(request):
     if not request.user.has_perm("parcel_historisation.view_designation"):
         raise PermissionDenied
 
-    context = {"infolica_api_url": settings.INTRANET_PROXY.get("infolica_api_url")}
+    context = {
+        "infolica_api_url": settings.INTRANET_PROXY.get("infolica_api_url"),
+        "public_domains": PUBLIC_DOMAINS,
+    }
 
     return HttpResponse(template.render(context, request))
 
@@ -220,12 +233,17 @@ def submit_saisie(request):
         if not OtherOperation.objects.filter(operation=other.operation, type=other.type).exists():
             other.save()
 
+    if data["ppe_check"] is True:
+        other = OtherOperation(operation=op, type=5)
+        if not OtherOperation.objects.filter(operation=other.operation, type=other.type).exists():
+            other.save()
+
     if data["other_check"] is True:
         other = OtherOperation(operation=op, type=4)
         if not OtherOperation.objects.filter(operation=other.operation, type=other.type).exists():
             other.save()
 
-    if data["cad_check"] is True:
+    if data["cad_check"] is True or data["ppe_check"] is True:
         state = State.objects.get(pk=4)
     else:
         state = State.objects.get(pk=2)
@@ -241,6 +259,33 @@ def submit_saisie(request):
             "plan_link": plan.link,
         }
     )
+
+
+# Parcel label: "<cadastre>_<number>" with an optional one-letter index, e.g. "14_1235" or "14_1234A"
+PARCEL_LABEL_RE = re.compile(r"^(\d+)_(\d+)([A-Za-z]?)$")
+
+
+def _normalize_parcel(label):
+    """Strip the label, store the index letter in uppercase ("14_1234a" -> "14_1234A"),
+    public domains with their reference name ("dpcom" -> "DPcom") and RP in uppercase."""
+    label = str(label).strip()
+    domain = _public_domain(label)
+    if domain is not None:
+        return domain
+    if label.upper() == "RP":
+        return "RP"
+    match = PARCEL_LABEL_RE.match(label)
+    if match:
+        return f"{match.group(1)}_{match.group(2)}{match.group(3).upper()}"
+    return label
+
+
+def _parcel_sort_key(label):
+    """Sort by cadastre, number, index (no index first); other labels (public domains, RP) at the end."""
+    match = PARCEL_LABEL_RE.match(str(label))
+    if match:
+        return (0, int(match.group(1)), int(match.group(2)), match.group(3).upper(), str(label))
+    return (1, 0, 0, "", str(label))
 
 
 def _build_balance(relations):
@@ -262,8 +307,8 @@ def _build_balance(relations):
     destination_bf = ["RP" if x == "0_2" else x for x in destination_bf]
     relations_ = [["RP" if y == "0_2" else y for y in x] for x in relations_]
 
-    source_bf.sort()
-    destination_bf.sort()
+    source_bf.sort(key=_parcel_sort_key)
+    destination_bf.sort(key=_parcel_sort_key)
 
     balance = None
 
@@ -312,13 +357,12 @@ class BalanceViewSet(viewsets.ViewSet):
 
         # Sort results
         relations["balance"] = _build_balance(relations["balance"])
+        # sort by DDP, then by base parcel ("<base>-<ddp>"), labels may have an index letter
         relations["ddp"] = sorted(
             relations["ddp"],
             key=lambda item: (
-                int(item["relation"].split("-")[1].split("_")[0]),
-                int(item["relation"].split("-")[1].split("_")[1]),
-                int(item["relation"].split("_")[0]),
-                int(item["relation"].split("_")[1].split("-")[0]),
+                _parcel_sort_key(item["relation"].split("-")[1]),
+                _parcel_sort_key(item["relation"].split("-")[0]),
             ),
         )
 
@@ -344,10 +388,8 @@ def submit_balance(request):
             balance = Balance()
             rel = relation.split("-")
 
-            # control if dp is in old/new parcel of relation
-            for i, parcel in enumerate(rel):
-                if "dp" in parcel.lower():
-                    rel[i] = "DP"
+            # public domains (DP, DPcom, DomCFF, ...) with their reference name, index letter in uppercase
+            rel = [_normalize_parcel(parcel) for parcel in rel]
 
             balance.source = rel[0]
             balance.destination = rel[1]
@@ -362,8 +404,8 @@ def submit_balance(request):
             rel = item["relation"].split("-")
             immatriculation = bool(item["immatriculation"])
 
-            balance.source = rel[0]
-            balance.destination = rel[1]
+            balance.source = _normalize_parcel(rel[0])
+            balance.destination = _normalize_parcel(rel[1])
             balance.immatriculation_ddp = immatriculation
             balance.exmatriculation_ddp = not immatriculation
             balance.division_id = data["division_id"]
@@ -473,7 +515,7 @@ def balance_file_upload(request):
 
     # Only the following format is accepted:
     # - sheet "Balance": old parcels in column A from row 2, new parcels in row 1 from column B,
-    #   cells with a value = relation, labels "<cadastre>_<number>", "DP" or "RP"
+    #   cells with a value = relation, labels "<cadastre>_<number>", a public domain (DP, DPcom, ...) or "RP"
     # - optional sheet "DDP": Statut | DDP | Bien-fonds de base, from row 2
     try:
         wb = load_workbook(filename=BytesIO(file.read()))
@@ -493,22 +535,13 @@ def balance_file_upload(request):
     invalid_labels = []
 
     def _normalize(value):
-        """Return the parcel label as displayed in the frontend ("<cadastre>_<number>", "DP", "RP")."""
-        label = str(value).strip()
-        if label.upper() in ("DP", "RP"):
-            return label.upper()
-        parts = label.split("_")
-        if len(parts) != 2 or not all(part.isdigit() for part in parts):
+        """Return the parcel label as displayed in the frontend ("<cadastre>_<number>[A-Z]", public domain, "RP")."""
+        label = _normalize_parcel(value)
+        if label != "RP" and label not in PUBLIC_DOMAINS and not PARCEL_LABEL_RE.match(label):
             invalid_labels.append(label)
         return label
 
-    def _sort_key(label):
-        if label in ("DP", "RP"):
-            return (1, [], label)
-        try:
-            return (0, [int(x) for x in label.split("_")], label)
-        except ValueError:
-            return (0, [], label)
+    _sort_key = _parcel_sort_key
 
     # new parcels (row 1, from column B)
     columns = {}
@@ -541,7 +574,10 @@ def balance_file_upload(request):
     if invalid_labels:
         return JsonResponse(
             {
-                "error": "Numéros de bien-fonds invalides (format attendu : <cadastre>_<numéro>, DP ou RP) : "
+                "error": "Numéros de bien-fonds invalides (format attendu : <cadastre>_<numéro> avec un index facultatif A-Z, "
+                "RP ou un domaine public : "
+                + ", ".join(PUBLIC_DOMAINS)
+                + ") : "
                 + ", ".join(sorted(set(invalid_labels)))
             },
             status=400,
@@ -602,6 +638,47 @@ class OperationViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(plan__link=plan_link, plan__cadastre=cadastre_id)
 
         return queryset
+
+
+@permission_required("parcel_historisation.view_designation", raise_exception=True)
+def saved_balances(request):
+    """
+    List the other operations of the same plan number (same cadastre, any index / scale)
+    which already have a balance and/or DDP, so that their balance can be copied
+    into the current operation
+    """
+    try:
+        operation = Operation.objects.select_related("plan").get(id=int(request.GET["operation_id"]))
+    except (KeyError, ValueError, Operation.DoesNotExist):
+        return JsonResponse({"error": "operation_id manquant ou invalide"}, status=400)
+
+    if operation.plan is None:
+        return JsonResponse([], safe=False)
+
+    # control rows (submit_control) have no division: only keep the balances of an operation
+    operations = (
+        Operation.objects.filter(
+            plan__cadastre=operation.plan.cadastre,
+            plan__plan_number=operation.plan.plan_number,
+            balance__division__isnull=False,
+        )
+        .exclude(id=operation.id)
+        .select_related("plan")
+        .distinct()
+        .order_by("plan__index", "plan__scale")
+    )
+
+    results = [
+        {
+            "operation_id": operation.id,
+            "plan_link": operation.plan.link,
+            "plan_number": operation.plan.plan_number,
+            "index": operation.plan.index,
+        }
+        for operation in operations
+    ]
+
+    return JsonResponse(results, safe=False)
 
 
 @permission_required("parcel_historisation.view_designation", raise_exception=True)

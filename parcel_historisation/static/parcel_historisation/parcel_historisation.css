@@ -2,6 +2,51 @@
   display: none;
 }
 
+/* Parcel / DDP entry fields (balance and DDP forms): fixed widths instead of the
+   Bootstrap input-group stretching. Numbers inputs have spin buttons (~1.5rem). */
+.input-group > .form-control.bf-number {
+  flex: 0 0 auto;
+  width: calc(10ch + 3rem); /* at least 10 characters */
+}
+
+.input-group > .form-control.bf-index {
+  flex: 0 0 auto;
+  width: calc(2ch + 1.5rem); /* about 2 characters */
+  text-align: center;
+}
+
+.input-group > .form-control.bf-serie {
+  flex: 0 0 auto;
+  width: calc(5ch + 3rem); /* about 5 characters */
+}
+
+/* same label width so that the old and new parcels fields are aligned */
+.input-group > .bf-label {
+  width: 13rem;
+}
+
+/* DDP form on one line: horizontal scroll instead of wrapping on narrow screens */
+.ddp-form-line {
+  overflow-x: auto;
+  padding-bottom: 2px; /* keeps the focus outline visible */
+}
+
+/* Header: pastel blue, with a thin line in the blue of the application buttons (Bootstrap primary) */
+.header-row {
+  --header-blue: #0d6efd;
+  background-color: #e7f1ff;
+  border-bottom: 3px solid var(--header-blue);
+  margin-left: 0;
+  margin-right: 0;
+  padding: 12px 0;
+  align-items: center;
+}
+
+.header-row h2 {
+  margin: 0;
+  color: #212529;
+}
+
 .pull-right {
   text-align: right;
 }
