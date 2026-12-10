@@ -76,7 +76,7 @@ class IndexView(FilterView):
                 dernier_zip_statut=Subquery(dernier_zip.values("file_statut")[:1]),
                 dernier_zip_date=Subquery(dernier_zip.values("upload_date")[:1]),
             )
-            .order_by("-date_creation")
+            .order_by("-id")
         )
 
     def get_paginate_by(self, queryset):
@@ -92,7 +92,7 @@ class IndexView(FilterView):
         context["current_page_size"] = self.get_paginate_by(None)
 
         if self.request.user.has_perm("ppe.view_dossierppe"):
-            context["latest_dossiers_list"] = DossierPPE.objects.order_by("-date_creation")[:15]
+            context["latest_dossiers_list"] = DossierPPE.objects.order_by("-id")[:15]
         else:
             context["latest_dossiers_list"] = None
 
@@ -530,7 +530,7 @@ def submit_for_validation(request, doc):
 
     # Set the application's status to submitted for manual validation 'T'
     doc.statut = 'T'
-    doc.date_soumission = datetime.datetime.now()
+    #doc.date_soumission = datetime.datetime.now()
     doc.save()
     return redirect("ppe:overview")
 
